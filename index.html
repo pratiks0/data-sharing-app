@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Clipboard</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=Cabinet+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f5f3ee;
+  --surface: #ffffff;
+  --border: #e2ddd5;
+  --border-focus: #b8b0a0;
+  --accent: #1a1a1a;
+  --accent2: #ff6b35;
+  --text: #1a1a1a;
+  --text-muted: #8a8075;
+  --text-dim: #b0a898;
+  --success: #22a665;
+  --shadow-lg: 0 8px 40px rgba(0,0,0,0.12);
+}
+
+body {
+  font-family: 'Cabinet Grotesk', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  width: 100%;
+  max-width: 560px;
+  overflow: hidden;
+  animation: rise 0.4s cubic-bezier(0.16,1,0.3,1) both;
+}
+
+@keyframes rise {
+  from { opacity:0; transform: translateY(20px); }
+  to { opacity:1; transform: translateY(0); }
+}
+
+.header {
+  padding: 22px 26px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand {
+  display: flex; align-items: center; gap: 10px;
+}
+.brand-icon {
+  width: 34px; height: 34px;
+  background: var(--accent);
+  border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+}
+.brand-name { font-size: 16px; font-weight: 800; letter-spacing: -0.4px; }
+
+.sync-indicator {
+  display: flex; align-items: center; gap: 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--text-dim);
+  transition: all 0.3s;
+  flex-shrink: 0;
+}
+.dot.live { background: var(--success); box-shadow: 0 0 0 3px rgba(34,166,101,0.2); }
+.dot.syncing { background: var(--accent2); animation: blink 0.6s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+.editor { padding: 22px 26px; border-bottom: 1px solid var(--border); }
+
+textarea {
+  width: 100%;
+  min-height: 220px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+  background: #fafaf8;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+textarea:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(26,26,26,0.06);
+  background: #fff;
+}
+textarea::placeholder { color: var(--text-dim); }
+
+.actions {
+  padding: 16px 26px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 11px 20px;
+  border-radius: 10px;
+  font-family: 'Cabinet Grotesk', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: all 0.15s;
+}
+.btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  flex: 1;
+  justify-content: center;
+}
+.btn-primary:hover { background: #333; box-shadow: 0 4px 14px rgba(0,0,0,0.18); transform: translateY(-1px); }
+.btn-primary:active { transform: none; box-shadow: none; }
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+.btn-secondary:hover { border-color: var(--border-focus); background: #f8f7f4; }
+
+.btn-icon {
+  background: transparent;
+  color: var(--text-muted);
+  border-color: transparent;
+  padding: 11px 12px;
+}
+.btn-icon:hover { color: var(--text); background: #f0ede8; border-color: var(--border); }
+
+.footer {
+  padding: 12px 26px;
+  background: #fafaf8;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.footer-text {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 28px; left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: var(--accent);
+  color: #fff;
+  padding: 11px 22px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.2);
+  transition: transform 0.3s cubic-bezier(0.16,1,0.3,1), opacity 0.3s;
+  opacity: 0;
+  z-index: 100;
+  white-space: nowrap;
+}
+.toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+.toast.green { background: var(--success); }
+
+/* Info banner */
+.info {
+  margin-top: 18px;
+  width: 100%;
+  max-width: 560px;
+  padding: 14px 18px;
+  background: rgba(255,107,53,0.07);
+  border: 1px solid rgba(255,107,53,0.18);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.6;
+  animation: rise 0.4s 0.15s cubic-bezier(0.16,1,0.3,1) both;
+}
+.info strong { color: var(--text); }
+
+/* Setup modal */
+.overlay {
+  display: none;
+  position: fixed; inset: 0;
+  background: rgba(240,238,233,0.85);
+  backdrop-filter: blur(8px);
+  z-index: 200;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.overlay.open { display: flex; }
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  padding: 36px 32px;
+  max-width: 480px;
+  width: 100%;
+}
+.modal h2 { font-size: 22px; font-weight: 800; margin-bottom: 8px; }
+.modal p { font-size: 14px; color: var(--text-muted); line-height: 1.6; margin-bottom: 24px; }
+.steps { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
+.step {
+  display: flex; gap: 14px; align-items: flex-start;
+  background: #fafaf8; border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px 16px;
+}
+.step-num {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.step-text { font-size: 13px; line-height: 1.55; }
+.step-text strong { display: block; margin-bottom: 3px; }
+.step-text code {
+  background: #eceae6; border-radius: 5px;
+  padding: 1px 6px; font-family: 'IBM Plex Mono', monospace;
+  font-size: 11.5px; word-break: break-all;
+}
+.input-row { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.input-row label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+.input-row input {
+  width: 100%;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  color: var(--text);
+  background: #fafaf8;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.input-row input:focus { border-color: var(--border-focus); background: #fff; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="header">
+    <div class="brand">
+      <div class="brand-icon">📋</div>
+      <div class="brand-name">My Clipboard</div>
+    </div>
+    <div class="sync-indicator">
+      <div class="dot" id="dot"></div>
+      <span id="syncLabel">loading…</span>
+    </div>
+  </div>
+
+  <div class="editor">
+    <textarea id="textInput"
+      placeholder="Type or paste anything here — text, links, code, passwords...
+
+Open this same page on your phone or laptop and it will appear automatically.
+
+Tip: Ctrl+Enter to send."></textarea>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary" onclick="pushClipboard()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      Send to all devices
+    </button>
+    <button class="btn btn-secondary" onclick="copyText()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+      Copy
+    </button>
+    <button class="btn btn-icon" onclick="clearAll()" title="Clear">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <div class="footer">
+    <span class="footer-text" id="lastSync">Not synced yet</span>
+    <span class="hint" id="charCount">0 chars</span>
+  </div>
+</div>
+
+<div class="info">
+  <strong>How to use:</strong> Paste text → <strong>Send</strong> → open the same URL on any other device → it syncs automatically every 3 seconds. No account needed.
+</div>
+
+<!-- Firebase setup modal (shown when not configured) -->
+<div class="overlay" id="setupOverlay">
+  <div class="modal">
+    <h2>⚡ One-time setup</h2>
+    <p>This app needs a free Firebase Realtime Database to sync between your devices. Takes 3 minutes:</p>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-text">
+          <strong>Create free Firebase project</strong>
+          Go to <a href="https://console.firebase.google.com" target="_blank" style="color:var(--accent2)">console.firebase.google.com</a> → New project → name it anything
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-text">
+          <strong>Enable Realtime Database</strong>
+          Build → Realtime Database → Create → choose <strong>Test mode</strong>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-text">
+          <strong>Get your Database URL</strong>
+          It looks like: <code>https://your-project-default-rtdb.firebaseio.com</code>
+        </div>
+      </div>
+    </div>
+    <div class="input-row">
+      <label>Your Firebase Database URL</label>
+      <input type="text" id="dbUrlInput" placeholder="https://your-project-default-rtdb.firebaseio.com">
+    </div>
+    <button class="btn btn-primary" onclick="saveConfig()" style="width:100%;justify-content:center">
+      Save & Connect →
+    </button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+<script>
+// ─────────────────────────────────────────────────────────
+// Config (saved in localStorage so user only enters once)
+// ─────────────────────────────────────────────────────────
+const STORAGE_KEY = 'clipboardData_v1';
+const CONFIG_KEY  = 'clipboardFirebaseUrl';
+
+let db        = null;
+let dbRef     = null;
+let isFocused = false;
+let lastTs    = 0;
+let pollTimer = null;
+
+const textInput = document.getElementById('textInput');
+const dot       = document.getElementById('dot');
+const syncLabel = document.getElementById('syncLabel');
+const lastSyncEl = document.getElementById('lastSync');
+const charCountEl = document.getElementById('charCount');
+
+// ─────────────────────────────────────────────────────────
+// Boot
+// ─────────────────────────────────────────────────────────
+(function boot() {
+  const savedUrl = localStorage.getItem(CONFIG_KEY);
+  if (savedUrl) {
+    connectFirebase(savedUrl);
+  } else {
+    document.getElementById('setupOverlay').classList.add('open');
+    setStatus('', 'setup needed');
+  }
+})();
+
+// ─────────────────────────────────────────────────────────
+// Firebase connect
+// ─────────────────────────────────────────────────────────
+function connectFirebase(dbUrl) {
+  try {
+    if (!firebase.apps.length) {
+      firebase.initializeApp({ databaseURL: dbUrl });
+    }
+    db    = firebase.database();
+    dbRef = db.ref(STORAGE_KEY);
+
+    setStatus('live', 'connected');
+    loadLatest();
+    startPolling();
+    document.getElementById('setupOverlay').classList.remove('open');
+  } catch(e) {
+    setStatus('', 'error');
+    showToast('Connection failed — check your URL');
+    console.error(e);
+  }
+}
+
+function saveConfig() {
+  const url = document.getElementById('dbUrlInput').value.trim();
+  if (!url.startsWith('https://')) {
+    showToast('Paste your full database URL starting with https://');
+    return;
+  }
+  localStorage.setItem(CONFIG_KEY, url);
+  connectFirebase(url);
+}
+
+// ─────────────────────────────────────────────────────────
+// Load on open
+// ─────────────────────────────────────────────────────────
+async function loadLatest() {
+  if (!dbRef) return;
+  try {
+    const snap = await dbRef.once('value');
+    const data = snap.val();
+    if (data && data.text) {
+      textInput.value = data.text;
+      charCountEl.textContent = data.text.length.toLocaleString() + ' chars';
+      lastTs = data.ts || 0;
+      updateLastSync(data.ts);
+    }
+  } catch(e) { /* silent */ }
+}
+
+// ─────────────────────────────────────────────────────────
+// Poll every 3s (simpler than realtime listeners for single user)
+// ─────────────────────────────────────────────────────────
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if (isFocused || !dbRef) return;
+    try {
+      const snap = await dbRef.once('value');
+      const data = snap.val();
+      if (data && data.ts && data.ts > lastTs) {
+        lastTs = data.ts;
+        textInput.value = data.text;
+        charCountEl.textContent = data.text.length.toLocaleString() + ' chars';
+        updateLastSync(data.ts);
+        setStatus('live', 'received');
+        showToast('📥 Received from another device', 'green');
+        setTimeout(() => setStatus('live', 'connected'), 2000);
+      }
+    } catch(e) { /* silent */ }
+  }, 3000);
+}
+
+// ─────────────────────────────────────────────────────────
+// Send
+// ─────────────────────────────────────────────────────────
+async function pushClipboard() {
+  if (!dbRef) { showToast('Not connected — complete setup first'); return; }
+  const text = textInput.value;
+  if (!text.trim()) { showToast('Nothing to send'); return; }
+
+  setStatus('syncing', 'sending…');
+  const payload = { text, ts: Date.now() };
+
+  try {
+    await dbRef.set(payload);
+    lastTs = payload.ts;
+    updateLastSync(payload.ts);
+    setStatus('live', 'sent ✓');
+    showToast('✓ Sent to all devices', 'green');
+    setTimeout(() => setStatus('live', 'connected'), 2500);
+  } catch(e) {
+    setStatus('live', 'error');
+    showToast('Failed to send — check connection');
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+// Copy
+// ─────────────────────────────────────────────────────────
+async function copyText() {
+  const text = textInput.value;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('📋 Copied to clipboard', 'green');
+  } catch(e) {
+    textInput.select();
+    document.execCommand('copy');
+    showToast('📋 Copied');
+  }
+}
+
+function clearAll() {
+  textInput.value = '';
+  charCountEl.textContent = '0 chars';
+  textInput.focus();
+}
+
+// ─────────────────────────────────────────────────────────
+// UI helpers
+// ─────────────────────────────────────────────────────────
+function setStatus(state, label) {
+  dot.className = 'dot' + (state === 'live' ? ' live' : state === 'syncing' ? ' syncing' : '');
+  syncLabel.textContent = label;
+}
+
+function updateLastSync(ts) {
+  if (!ts) return;
+  const t = new Date(ts);
+  lastSyncEl.textContent = 'Synced ' + t.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+
+let toastTimer;
+function showToast(msg, type='') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast ' + type; }, 2800);
+}
+
+// Track focus
+textInput.addEventListener('focus', () => isFocused = true);
+textInput.addEventListener('blur', () => isFocused = false);
+textInput.addEventListener('input', () => {
+  charCountEl.textContent = textInput.value.length.toLocaleString() + ' chars';
+});
+
+// Ctrl/Cmd+Enter to send
+textInput.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    pushClipboard();
+  }
+});
+</script>
+</body>
+</html>
