@@ -70,6 +70,8 @@ body {
 }
 .brand-name { font-size: 16px; font-weight: 800; letter-spacing: -0.4px; }
 
+.header-right { display: flex; align-items: center; gap: 12px; }
+
 .sync-indicator {
   display: flex; align-items: center; gap: 8px;
   font-family: 'IBM Plex Mono', monospace;
@@ -84,7 +86,22 @@ body {
 }
 .dot.live { background: var(--success); box-shadow: 0 0 0 3px rgba(34,166,101,0.2); }
 .dot.syncing { background: var(--accent2); animation: blink 0.6s infinite; }
+.dot.error { background: #e53935; box-shadow: 0 0 0 3px rgba(229,57,53,0.2); }
 @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* Change DB button in header */
+.btn-change-db {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-dim);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.btn-change-db:hover { color: var(--text-muted); border-color: var(--border-focus); background: #f0ede8; }
 
 .editor { padding: 22px 26px; border-bottom: 1px solid var(--border); }
 
@@ -193,6 +210,7 @@ textarea::placeholder { color: var(--text-dim); }
 }
 .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 .toast.green { background: var(--success); }
+.toast.red { background: #e53935; }
 
 /* Info banner */
 .info {
@@ -268,6 +286,19 @@ textarea::placeholder { color: var(--text-dim); }
   transition: border-color 0.2s;
 }
 .input-row input:focus { border-color: var(--border-focus); background: #fff; }
+
+/* Rules warning banner inside modal */
+.rules-warning {
+  background: rgba(229,57,53,0.07);
+  border: 1px solid rgba(229,57,53,0.22);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 12px;
+  color: #c62828;
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+.rules-warning strong { display: block; margin-bottom: 4px; color: #b71c1c; }
 </style>
 </head>
 <body>
@@ -278,9 +309,12 @@ textarea::placeholder { color: var(--text-dim); }
       <div class="brand-icon">📋</div>
       <div class="brand-name">My Clipboard</div>
     </div>
-    <div class="sync-indicator">
-      <div class="dot" id="dot"></div>
-      <span id="syncLabel">loading…</span>
+    <div class="header-right">
+      <button class="btn-change-db" onclick="resetConfig()" title="Change or reset Firebase database">⚙ Change DB</button>
+      <div class="sync-indicator">
+        <div class="dot" id="dot"></div>
+        <span id="syncLabel">loading…</span>
+      </div>
     </div>
   </div>
 
@@ -317,7 +351,7 @@ Tip: Ctrl+Enter to send."></textarea>
   <strong>How to use:</strong> Paste text → <strong>Send</strong> → open the same URL on any other device → it syncs automatically every 3 seconds. No account needed.
 </div>
 
-<!-- Firebase setup modal (shown when not configured) -->
+<!-- Firebase setup modal -->
 <div class="overlay" id="setupOverlay">
   <div class="modal">
     <h2>⚡ One-time setup</h2>
@@ -340,10 +374,21 @@ Tip: Ctrl+Enter to send."></textarea>
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-text">
+          <strong>⚠️ Fix security rules (important!)</strong>
+          In your database → Rules tab, set both <code>read</code> and <code>write</code> to <code>true</code> and click <strong>Publish</strong>. Test mode expires after 30 days and will break the app!
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-text">
           <strong>Get your Database URL</strong>
           It looks like: <code>https://your-project-default-rtdb.firebaseio.com</code>
         </div>
       </div>
+    </div>
+    <div class="rules-warning">
+      <strong>🔴 Already getting "Failed to send"?</strong>
+      Your Firebase Test Mode rules likely expired (30-day limit). Go to your Firebase Console → Realtime Database → Rules, and make sure both <code>read</code> and <code>write</code> are set to <code>true</code>, then click Publish.
     </div>
     <div class="input-row">
       <label>Your Firebase Database URL</label>
@@ -363,7 +408,7 @@ Tip: Ctrl+Enter to send."></textarea>
 
 <script>
 // ─────────────────────────────────────────────────────────
-// Config (saved in localStorage so user only enters once)
+// Config
 // ─────────────────────────────────────────────────────────
 const STORAGE_KEY = 'clipboardData_v1';
 const CONFIG_KEY  = 'clipboardFirebaseUrl';
@@ -374,10 +419,10 @@ let isFocused = false;
 let lastTs    = 0;
 let pollTimer = null;
 
-const textInput = document.getElementById('textInput');
-const dot       = document.getElementById('dot');
-const syncLabel = document.getElementById('syncLabel');
-const lastSyncEl = document.getElementById('lastSync');
+const textInput   = document.getElementById('textInput');
+const dot         = document.getElementById('dot');
+const syncLabel   = document.getElementById('syncLabel');
+const lastSyncEl  = document.getElementById('lastSync');
 const charCountEl = document.getElementById('charCount');
 
 // ─────────────────────────────────────────────────────────
@@ -394,24 +439,36 @@ const charCountEl = document.getElementById('charCount');
 })();
 
 // ─────────────────────────────────────────────────────────
-// Firebase connect
+// FIX: Properly tear down any existing Firebase app before
+//      re-initializing with a (possibly different) URL.
+//      Previously, if firebase.apps.length > 0 the new URL
+//      was silently ignored and the app connected to the
+//      wrong / stale database.
 // ─────────────────────────────────────────────────────────
 function connectFirebase(dbUrl) {
-  try {
-    if (!firebase.apps.length) {
+  const doInit = () => {
+    try {
       firebase.initializeApp({ databaseURL: dbUrl });
+      db    = firebase.database();
+      dbRef = db.ref(STORAGE_KEY);
+      setStatus('live', 'connected');
+      loadLatest();
+      startPolling();
+      document.getElementById('setupOverlay').classList.remove('open');
+    } catch(e) {
+      setStatus('error', 'error');
+      showToast('Connection failed — check your URL', 'red');
+      console.error(e);
     }
-    db    = firebase.database();
-    dbRef = db.ref(STORAGE_KEY);
+  };
 
-    setStatus('live', 'connected');
-    loadLatest();
-    startPolling();
-    document.getElementById('setupOverlay').classList.remove('open');
-  } catch(e) {
-    setStatus('', 'error');
-    showToast('Connection failed — check your URL');
-    console.error(e);
+  if (firebase.apps.length) {
+    // Delete ALL existing apps first, then re-init with the correct URL
+    Promise.all(firebase.apps.map(app => app.delete()))
+      .then(doInit)
+      .catch(e => { console.warn('App delete error:', e); doInit(); });
+  } else {
+    doInit();
   }
 }
 
@@ -423,6 +480,18 @@ function saveConfig() {
   }
   localStorage.setItem(CONFIG_KEY, url);
   connectFirebase(url);
+}
+
+// ─────────────────────────────────────────────────────────
+// Reset: clears saved URL, stops polling, re-shows setup
+// ─────────────────────────────────────────────────────────
+function resetConfig() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  localStorage.removeItem(CONFIG_KEY);
+  db = null; dbRef = null; lastTs = 0;
+  document.getElementById('dbUrlInput').value = localStorage.getItem(CONFIG_KEY) || '';
+  document.getElementById('setupOverlay').classList.add('open');
+  setStatus('', 'setup needed');
 }
 
 // ─────────────────────────────────────────────────────────
@@ -439,11 +508,15 @@ async function loadLatest() {
       lastTs = data.ts || 0;
       updateLastSync(data.ts);
     }
-  } catch(e) { /* silent */ }
+  } catch(e) {
+    setStatus('error', 'rules error');
+    showToast('⚠️ Permission denied — fix Firebase rules', 'red');
+    console.error('loadLatest error:', e);
+  }
 }
 
 // ─────────────────────────────────────────────────────────
-// Poll every 3s (simpler than realtime listeners for single user)
+// Poll every 3s
 // ─────────────────────────────────────────────────────────
 function startPolling() {
   if (pollTimer) clearInterval(pollTimer);
@@ -484,8 +557,14 @@ async function pushClipboard() {
     showToast('✓ Sent to all devices', 'green');
     setTimeout(() => setStatus('live', 'connected'), 2500);
   } catch(e) {
-    setStatus('live', 'error');
-    showToast('Failed to send — check connection');
+    setStatus('error', 'error');
+    // Give a more helpful error message
+    if (e.code === 'PERMISSION_DENIED') {
+      showToast('⚠️ Permission denied — fix Firebase rules', 'red');
+    } else {
+      showToast('Failed to send — check connection', 'red');
+    }
+    console.error('pushClipboard error:', e);
   }
 }
 
@@ -515,7 +594,7 @@ function clearAll() {
 // UI helpers
 // ─────────────────────────────────────────────────────────
 function setStatus(state, label) {
-  dot.className = 'dot' + (state === 'live' ? ' live' : state === 'syncing' ? ' syncing' : '');
+  dot.className = 'dot' + (state === 'live' ? ' live' : state === 'syncing' ? ' syncing' : state === 'error' ? ' error' : '');
   syncLabel.textContent = label;
 }
 
@@ -536,7 +615,7 @@ function showToast(msg, type='') {
 
 // Track focus
 textInput.addEventListener('focus', () => isFocused = true);
-textInput.addEventListener('blur', () => isFocused = false);
+textInput.addEventListener('blur',  () => isFocused = false);
 textInput.addEventListener('input', () => {
   charCountEl.textContent = textInput.value.length.toLocaleString() + ' chars';
 });
